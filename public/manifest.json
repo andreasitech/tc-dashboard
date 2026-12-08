@@ -1,0 +1,9 @@
+{
+  "title": "Dashboard progetto",
+  "description": "Spazio occupato, caricamenti e attività giornaliere del progetto",
+  "icon": "https://andreasitech.github.io/tc-dashboard/icon.svg",
+  "url": "https://andreasitech.github.io/tc-dashboard/index.html",
+  "infoUrl": "https://andreasitech.github.io/tc-dashboard/",
+  "extensionType": ["project"],
+  "enabled": true
+}
