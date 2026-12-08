@@ -57,3 +57,20 @@ Alcuni dettagli non sono documentati nelle pagine pubbliche lette finora; il cod
 - Issue/Topic BCF e To-do: aperte, chiuse, in ritardo, per assegnatario
 - Membri del progetto inattivi da tempo
 - Versione multi-progetto (vista per account) con app Server-to-Server e un piccolo backend che salva lo storico ogni notte
+
+---
+
+# Cronoprogramma dal modello (estensione del visualizzatore 3D)
+
+Prototipo in `cronoprogramma/` e `src/crono/`. Legge gli oggetti del modello caricato nel visualizzatore 3D e genera una **bozza** di cronoprogramma:
+
+1. classe IFC → lavorazione (`src/crono/rules.ts`), muri portanti distinti con `LoadBearing`
+2. piano di appartenenza (IfcBuildingStorey) e quantità IFC (volumi, aree, lunghezze); se mancano, stima dall'ingombro
+3. un'attività per piano × lavorazione; sequenza: fondazioni → per ogni piano solaio → pilastri/setti → travi; murature, serramenti, impianti e finiture sotto il solaio superiore; la stessa squadra sale di piano in piano
+4. durata = quantità ÷ (produttività × squadre), giorni lavorativi lun–ven; percorso critico
+5. Gantt, simulazione 4D nel modello, esportazione CSV (Excel) e XML (MS Project)
+
+Installazione: visualizzatore 3D del progetto → Impostazioni → Estensioni → aggiungi l'URL
+`https://andreasitech.github.io/tc-dashboard/cronoprogramma/manifest.json`
+
+Limiti del prototipo: niente festività né calendario cantiere; regole di sequenza fisse (modificabili nel codice); produttività salvate solo nel browser.
