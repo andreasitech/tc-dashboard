@@ -13,7 +13,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const statusEl = $("status");
 const dayEl = $<HTMLInputElement>("day");
 const setStatus = (msg: string, error = false) => {
-  statusEl.textContent = msg;
+  statusEl.textContent = `${msg}  ·  versione ${__BUILD__}`;
   statusEl.classList.toggle("error", error);
 };
 const fmt = (d: Date) => d.toLocaleDateString("it-IT", { day: "2-digit", month: "short", year: "numeric" });
