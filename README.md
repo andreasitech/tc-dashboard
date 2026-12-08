@@ -2,10 +2,13 @@
 
 Estensione di progetto (Extension App) per Trimble Connect for Browser. Mostra:
 
-- spazio occupato dal progetto (totale e per tipo di file)
-- MB caricati al giorno nel periodo scelto (7 / 30 / 90 giorni)
-- attività giornaliere del progetto e utenti attivi
-- chi carica di più e i file più pesanti
+- spazio occupato dal progetto contando tutte le versioni, e quanto pesano le versioni precedenti
+- MB caricati al giorno (ogni nuova versione è un caricamento) e crescita dello spazio nel tempo
+- attività giornaliere, attività per tipo e utenti attivi
+- spazio per tipo di file e per cartella
+- chi carica di più e i file più pesanti, con numero di versioni
+- filtri per periodo (7 giorni – 12 mesi), cartella e utente; clic su una cartella o su un utente per filtrare
+- esportazione CSV dell'elenco file (separatore `;`, si apre direttamente in Excel)
 
 Stack: TypeScript + Vite, Chart.js, `trimble-connect-workspace-api`. Nessun backend: è un sito statico che gira nell'iframe di Connect e chiama la Core API con il token dell'utente.
 
@@ -45,12 +48,12 @@ Alcuni dettagli non sono documentati nelle pagine pubbliche lette finora; il cod
 - **CORS**: che la Core API accetti chiamate dal dominio dove ospitiamo l'estensione. Se no, serve un piccolo proxy.
 - **Campi dei file**: `size`, `createdOn`, `modifiedOn`, `createdBy`, `modifiedBy` in `GET /folders/{id}/items`.
 - **Attività**: struttura di `GET /activities?projectId=…` (campo data e utente) e pagine da 25.
-- **Spazio occupato**: oggi è la somma delle dimensioni dell'ultima versione di ogni file. Le versioni precedenti non sono contate: se il progetto espone un campo di occupazione (es. `footprint` su `GET /projects/{id}`, oppure `GET /projects/{id}/metrics`) va usato quello.
-- **"Caricati nel periodo"**: conta i file la cui ultima versione cade nel periodo. Per contare ogni singolo caricamento (anche le revisioni) si possono usare le attività di tipo file aggiunto/aggiornato.
+- **Versioni**: `GET /files/{id}/versions` (campi `size` e data per ogni versione). Se il campo `revision` dei file è presente, i file con una sola versione non vengono interrogati. Se la lettura fallisce, per quel file si conta solo l'ultima versione.
+- **Spazio occupato**: somma di tutte le versioni. Confrontarlo con il dato di occupazione mostrato da Trimble Connect, se disponibile (es. `footprint` su `GET /projects/{id}`).
+- **Tipi di attività**: i codici reali di `action` e `objectType` vengono tradotti in categorie leggibili in `src/metrics.ts` (`ACTION_LABELS`); i codici non riconosciuti compaiono così come sono.
 
 ## Idee per i passi successivi
 
-- Filtro per cartella e per utente
-- Esportazione CSV dei dati
-- Crescita cumulativa dello spazio nel tempo
+- Issue/Topic BCF e To-do: aperte, chiuse, in ritardo, per assegnatario
+- Membri del progetto inattivi da tempo
 - Versione multi-progetto (vista per account) con app Server-to-Server e un piccolo backend che salva lo storico ogni notte

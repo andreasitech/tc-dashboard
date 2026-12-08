@@ -32,8 +32,20 @@ export interface TcItem {
   modifiedOn?: string;
   createdBy?: TcUser;
   modifiedBy?: TcUser;
+  /** numero di revisione dell'ultima versione, se l'API lo fornisce */
+  revision?: number;
+  versionId?: string;
   /** aggiunto da noi durante la visita: percorso della cartella */
   path?: string;
+  /** aggiunto da noi: tutte le versioni del file (compresa l'ultima) */
+  versions?: TcVersion[];
+}
+
+/** Una versione caricata: ogni versione è un caricamento */
+export interface TcVersion {
+  size: number;
+  date?: string;
+  user?: TcUser;
 }
 
 export interface TcActivity {
@@ -95,6 +107,40 @@ export class TcClient {
     return files;
   }
 
+  listVersions(fileId: string) {
+    return this.get<TcItem[]>(`/files/${fileId}/versions`);
+  }
+
+  /**
+   * Aggiunge a ogni file l'elenco delle sue versioni.
+   * Se l'API indica revision = 1 il file ha una sola versione e la richiesta si salta.
+   * Se la lettura delle versioni fallisce, il file resta con la sola ultima versione.
+   */
+  async attachVersions(files: TcItem[], onProgress?: (done: number, total: number) => void, concurrency = 8): Promise<void> {
+    let next = 0;
+    let done = 0;
+    const worker = async () => {
+      while (next < files.length) {
+        const f = files[next++];
+        if (f.revision !== undefined && f.revision <= 1) {
+          f.versions = [latestAsVersion(f)];
+        } else {
+          try {
+            const vs = await this.listVersions(f.id);
+            f.versions = vs.length
+              ? vs.map((v) => ({ size: v.size ?? 0, date: v.modifiedOn ?? v.createdOn, user: v.modifiedBy ?? v.createdBy }))
+              : [latestAsVersion(f)];
+          } catch {
+            f.versions = [latestAsVersion(f)];
+          }
+        }
+        done++;
+        if (done % 10 === 0 || done === files.length) onProgress?.(done, files.length);
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, worker));
+  }
+
   /** Attività del progetto, pagine da 25 (parametro lastId), fino alla data "since". */
   async listActivities(projectId: string, since: Date, maxPages = 40): Promise<TcActivity[]> {
     const out: TcActivity[] = [];
@@ -111,6 +157,10 @@ export class TcClient {
     }
     return out;
   }
+}
+
+export function latestAsVersion(f: TcItem): TcVersion {
+  return { size: f.size ?? 0, date: f.modifiedOn ?? f.createdOn, user: f.modifiedBy ?? f.createdBy };
 }
 
 export function activityDate(a: TcActivity): Date | undefined {
