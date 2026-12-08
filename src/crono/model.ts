@@ -24,9 +24,9 @@ function findQty(p: Props, kind: "volume" | "area" | "length"): number | undefin
     kind === "volume" ? [/^NetVolume$/i, /^GrossVolume$/i, /Volume/i]
     : kind === "area" ? [/^NetArea$/i, /^NetSideArea$/i, /^GrossArea$/i, /^GrossSideArea$/i, /Area/i]
     : [/^Length$/i, /Length/i];
-  const all = (p.properties ?? []).flatMap((s) => s.properties ?? []).filter((x) => x.type === type);
+  const all = (p.properties ?? []).flatMap((s) => s?.properties ?? []).filter((x) => x && x.type === type);
   for (const re of order) {
-    const hit = all.find((x) => re.test(x.name) && Number(x.value) > 0);
+    const hit = all.find((x) => re.test(x.name ?? "") && Number(x.value) > 0);
     if (hit) return kind === "length" ? Number(hit.value) / 1000 : Number(hit.value); // lunghezze in mm
   }
   return undefined;
@@ -34,7 +34,7 @@ function findQty(p: Props, kind: "volume" | "area" | "length"): number | undefin
 
 function isLoadBearing(p: Props): boolean {
   for (const s of p.properties ?? []) {
-    const v = s.properties?.find((x) => /^LoadBearing$/i.test(x.name))?.value;
+    const v = s?.properties?.find((x) => x && /^LoadBearing$/i.test(x.name ?? ""))?.value;
     if (v !== undefined) return v === 1 || v === "1" || String(v).toLowerCase() === "true";
   }
   return false;
@@ -52,36 +52,55 @@ function fromBox(b: WorkspaceAPI.Box3, kind: string): number {
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] : 0);
 
+/** Esegue una fase e, se fallisce, dice quale nel messaggio d'errore */
+async function stage<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    console.error(`[cronoprogramma] ${name}`, e);
+    throw new Error(`${name}: ${(e as Error)?.message ?? e}`);
+  }
+}
+
 export async function readModel(api: Api, progress: (msg: string) => void): Promise<{ elements: ModelElement[]; unclassified: number }> {
-  const models = await api.viewer.getModels("loaded");
-  if (!models.length) throw new Error("Nessun modello caricato nel visualizzatore: apri un modello e premi Aggiorna.");
+  const models = (await stage("elenco modelli", () => api.viewer.getModels("loaded"))).filter(Boolean);
+  if (!models.length) throw new Error("Nessun modello caricato nel visualizzatore: apri un modello e premi Rileggi modello.");
+  const nameOf = new Map<string, string>();
+  for (const m of models) { nameOf.set(m.id, m.name); if (m.versionId) nameOf.set(m.versionId, m.name); }
+
+  // tutti gli oggetti di tutti i modelli caricati, con l'id di modello che usa il visualizzatore
+  const all = (await stage("elenco oggetti", () => api.viewer.getObjects())) ?? [];
+  console.info("[cronoprogramma] modelli", models, "gruppi di oggetti", all.map((g) => ({ modelId: g?.modelId, n: g?.objects?.length })));
 
   const elements: ModelElement[] = [];
   let unclassified = 0;
 
-  for (const m of models) {
-    const objs = (await api.viewer.getObjects({ modelObjectIds: [{ modelId: m.id }] })).flatMap((mo) => mo.objects);
-    const ids = objs.map((o) => o.id);
+  for (const group of all) {
+    if (!group?.modelId || !group.objects?.length) continue;
+    const modelId = group.modelId;
+    const mName = nameOf.get(modelId) ?? "Modello";
+    const ids = group.objects.filter((o) => o && typeof o.id === "number").map((o) => o.id);
     const props: Props[] = [];
     for (const [i, part] of chunks(ids, 400).entries()) {
-      progress(`${m.name}: lettura proprietà ${Math.min((i + 1) * 400, ids.length)} di ${ids.length}`);
-      props.push(...(await api.viewer.getObjectProperties(m.id, part)));
+      progress(`${mName}: lettura proprietà ${Math.min((i + 1) * 400, ids.length)} di ${ids.length}`);
+      const res = await stage("lettura proprietà", () => api.viewer.getObjectProperties(modelId, part));
+      props.push(...(res ?? []).filter((p): p is Props => !!p && typeof p.id === "number"));
     }
 
     // piani: oggetti IfcBuildingStorey e i loro contenuti
     const storeyOf = new Map<number, { name: string; z: number }>();
     const storeys = props.filter((p) => /STOREY/i.test(p.class ?? ""));
     const byId = new Map(props.map((p) => [p.id, p]));
-    for (const s of storeys) {
+    for (const [si, s] of storeys.entries()) {
       let children: WorkspaceAPI.HierarchyEntity[] = [];
       for (const ht of [2, 1]) { // SpatialContainment, poi SpatialHierarchy
         try {
-          children = await api.viewer.getHierarchyChildren(m.id, [s.id], ht as unknown as WorkspaceAPI.HierarchyType, true);
-        } catch { children = []; }
+          children = ((await api.viewer.getHierarchyChildren(modelId, [s.id], ht as unknown as WorkspaceAPI.HierarchyType, true)) ?? []).filter(Boolean);
+        } catch (e) { console.warn("[cronoprogramma] piani", e); children = []; }
         if (children.length) break;
       }
       const zs = children.map((c) => byId.get(c.id)?.position?.z).filter((z): z is number => typeof z === "number");
-      const info = { name: s.product?.name || `Piano ${storeys.indexOf(s) + 1}`, z: zs.length ? median(zs) : s.position?.z ?? storeys.indexOf(s) };
+      const info = { name: s.product?.name || `Piano ${si + 1}`, z: zs.length ? median(zs) : s.position?.z ?? si };
       for (const c of children) storeyOf.set(c.id, info);
     }
 
@@ -96,20 +115,25 @@ export async function readModel(api: Api, progress: (msg: string) => void): Prom
         return { name: `Quota ${z >= 0 ? "+" : ""}${z.toFixed(2)}`, z };
       })();
       const q = kind === "count" ? 1 : findQty(p, kind);
-      const el: ModelElement = { modelId: m.id, id: p.id, cat, storey: st.name, storeyZ: st.z, qty: q ?? 0, estimated: q === undefined };
+      const el: ModelElement = { modelId, id: p.id, cat, storey: st.name, storeyZ: st.z, qty: q ?? 0, estimated: q === undefined };
       elements.push(el);
       if (q === undefined) missing.push({ el, kind });
     }
 
     for (const [i, part] of chunks(missing, 400).entries()) {
-      progress(`${m.name}: stima quantità mancanti ${Math.min((i + 1) * 400, missing.length)} di ${missing.length}`);
-      const boxes = await api.viewer.getObjectBoundingBoxes(m.id, part.map((x) => x.el.id));
-      const boxOf = new Map(boxes.map((b) => [b.id, b.boundingBox]));
+      progress(`${mName}: stima quantità mancanti ${Math.min((i + 1) * 400, missing.length)} di ${missing.length}`);
+      let boxes: WorkspaceAPI.ObjectBoundingBox[] = [];
+      try { boxes = (await api.viewer.getObjectBoundingBoxes(modelId, part.map((x) => x.el.id))) ?? []; }
+      catch (e) { console.warn("[cronoprogramma] ingombri", e); }
+      const boxOf = new Map(boxes.filter((b) => b?.boundingBox).map((b) => [b.id, b.boundingBox]));
       for (const x of part) {
         const b = boxOf.get(x.el.id);
-        if (b) x.el.qty = fromBox(b, x.kind);
+        x.el.qty = b ? fromBox(b, x.kind) : kind1(x.kind);
       }
     }
   }
   return { elements, unclassified };
 }
+
+/** Senza quantità né ingombro l'oggetto conta comunque come una unità minima */
+const kind1 = (kind: string) => (kind === "volume" ? 0.5 : kind === "area" ? 10 : kind === "length" ? 3 : 1);

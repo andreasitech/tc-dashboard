@@ -147,6 +147,7 @@ async function load() {
   if (api) {
     setStatus("Lettura del modello…");
     const r = await readModel(api, setStatus);
+    console.info("[cronoprogramma] oggetti riconosciuti", r.elements.length, "non classificati", r.unclassified);
     elements = r.elements;
     unclassified = r.unclassified;
     if (!elements.length) throw new Error("Nessun oggetto riconosciuto nel modello (pilastri, travi, solai, muri…). Il modello è un IFC?");
@@ -154,7 +155,7 @@ async function load() {
     elements = mockElements();
   }
   renderSettings();
-  renderAll();
+  try { renderAll(); } catch (e) { console.error("[cronoprogramma] calcolo", e); throw new Error(`calcolo del cronoprogramma: ${(e as Error).message}`); }
   setStatus(api ? `Bozza generata da ${elements.length} oggetti. Clicca un'attività per vederla nel modello.`
     : "Modalità demo: edificio di esempio (la pagina non è dentro il visualizzatore 3D di Trimble Connect)");
 }
